@@ -275,9 +275,14 @@ export class CNPJResource {
   constructor(private client: BaseClient) {}
 
   /** Looks up a company by CNPJ, with or without punctuation
-   * ("33683111000280" or "33.683.111/0002-80"). */
+   * ("33683111000280" or "33.683.111/0002-80"). Alphanumeric CNPJs (IN
+   * RFB 2.229/2024, e.g. "12.ABC.345/01DE-35") work the same way, in
+   * either case. Punctuation is stripped before the call, since the "/"
+   * in a formatted CNPJ can't travel inside a URL path segment; letters
+   * are left for the API to validate. */
   get(cnpj: string): Promise<CNPJResult> {
-    return this.client.request("GET", apiPath`/api/v1/cnpj/${cnpj}`);
+    const semPontuacao = cnpj.replace(/[./\- ]/g, "");
+    return this.client.request("GET", apiPath`/api/v1/cnpj/${semPontuacao}`);
   }
 }
 
@@ -302,13 +307,19 @@ export interface Holiday {
   data: string; // YYYY-MM-DD
   nome: string;
   tipo: "fixo" | "movel";
+  /** "feriado" (holiday by law), "ponto_facultativo" (Carnaval and
+   * Corpus Christi, optional at federal level) or "data_comemorativa"
+   * (Easter, always a Sunday). */
+  categoria: "feriado" | "ponto_facultativo" | "data_comemorativa";
 }
 
 export class FeriadosResource {
   constructor(private client: BaseClient) {}
 
   /** Brazil's national holidays (fixed and moveable) for a given year,
-   * 1900 through 2199. */
+   * 1900 through 2199. Each holiday only shows up from the year its law
+   * took effect (Consciência Negra from 2024, Nossa Senhora Aparecida
+   * from 1980). */
   list(ano: number): Promise<Holiday[]> {
     return this.client.request("GET", apiPath`/api/v1/feriados/${ano}`);
   }
@@ -323,6 +334,9 @@ export interface DiasUteisOptions {
   /** false counts only weekends as non-business days — national
    * holidays count as business days. Default true. */
   feriados?: boolean;
+  /** false counts Carnaval and Corpus Christi (federal ponto
+   * facultativo, not holidays by law) as business days. Default true. */
+  facultativos?: boolean;
 }
 
 export class DiasUteisResource {
@@ -335,6 +349,7 @@ export class DiasUteisResource {
   count(dataInicial: string, dataFinal: string, options?: DiasUteisOptions): Promise<DiasUteisResult> {
     const query: Record<string, string> = { data_inicial: dataInicial, data_final: dataFinal };
     if (options?.feriados === false) query.feriados = "false";
+    if (options?.facultativos === false) query.facultativos = "false";
     return this.client.request("GET", "/api/v1/diasuteis", { query });
   }
 }
@@ -585,13 +600,17 @@ export interface RegistroBRResult {
   registrado_em?: string;
   expira_em?: string;
   nameservers?: string[];
+  /** Why a domain that isn't registered still can't be registered
+   * ("Categoria inválida", "Domínio já registrado sob sintaxe similar"). */
+  motivos?: string[];
   meta: { fonte: "registro.br" | "brasilapi" };
 }
 
 export class RegistroBRResource {
   constructor(private client: BaseClient) {}
 
-  /** Evaluates whether a .br domain is available or already registered. */
+  /** Evaluates whether a .br domain is available or already registered.
+   * Only .br domains are accepted: anything else is a 400 from the API. */
   get(dominio: string): Promise<RegistroBRResult> {
     return this.client.request("GET", apiPath`/api/v1/registrobr/${dominio}`);
   }

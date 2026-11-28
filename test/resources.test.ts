@@ -87,6 +87,18 @@ test("cnpj.get", async () => {
   await srv.close();
 });
 
+test("cnpj.get strips punctuation and keeps letters", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/cnpj/33683111000280", envelope({ cnpj: "33683111000280" }));
+  srv.route("GET /api/v1/cnpj/12ABC34501DE35", envelope({ cnpj: "12ABC34501DE35" }));
+
+  const formatted = await clientFor(srv).cnpj.get("33.683.111/0002-80");
+  assert.equal(formatted.cnpj, "33683111000280");
+  const alfanumerico = await clientFor(srv).cnpj.get("12.ABC.345/01DE-35");
+  assert.equal(alfanumerico.cnpj, "12ABC34501DE35");
+  await srv.close();
+});
+
 // ---- cpf ----
 
 test("cpf.get", async () => {
@@ -124,6 +136,17 @@ test("diasUteis.count", async () => {
 
   const result = await clientFor(srv).diasUteis.count("2026-01-01", "2026-01-05");
   assert.equal(result.total, 2);
+  await srv.close();
+});
+
+test("diasUteis.count facultativos=false", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/diasuteis", envelope({ dias_uteis: [], total: 0 }));
+
+  await clientFor(srv).diasUteis.count("2026-02-16", "2026-02-20");
+  assert.ok(!srv.lastRequest?.path.includes("facultativos"));
+  await clientFor(srv).diasUteis.count("2026-02-16", "2026-02-20", { facultativos: false });
+  assert.ok(srv.lastRequest?.path.includes("facultativos=false"));
   await srv.close();
 });
 

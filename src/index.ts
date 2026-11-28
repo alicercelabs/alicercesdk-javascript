@@ -20,26 +20,32 @@
  * management under `client.auth` (register/login/profile) and
  * `client.account` (API keys, usage analytics).
  *
- * No token yet? `client.auth.register(...)` or `client.auth.login(...)`
- * both store the resulting token on the client automatically.
+ * No key yet? The pure lookup APIs answer without one, on a smaller
+ * quota: `new AlicerceLabs()` works as is. For everything else, create an
+ * API key in the panel (https://app.alicercelabs.com.br) and pass it as
+ * `new AlicerceLabs({ apiKey: "alk_..." })` or just
+ * `new AlicerceLabs("alk_...")`.
  */
 
-import { BaseClient, ClientOptions, BinaryResponse } from "./client";
-import { IPResource, CEPResource, CNPJResource, CPFResource, FeriadosResource, DiasUteisResource, ISBNResource, IBGEResource, BancosResource, NCMResource, OMSResource, CambioResource, TaxasResource, RegistroBRResource, PIXResource, DNSResource, EmailResource, SSLResource, MapsResource, TrustResource } from "./resources/lookups";
-import { KVResource, QueueResource, EdgeDBResource } from "./resources/storage";
-import { CronResource, UpTimeResource } from "./resources/jobs";
-import { QRCodeResource, ImagemResource, TemplatingResource } from "./resources/media";
-import { FunctionsResource } from "./resources/compute";
-import { AuthResource, AccountResource } from "./resources/account";
+import { BaseClient } from "./client.js";
+import type { ClientOptions } from "./client.js";
+import { IPResource, CEPResource, CNPJResource, CPFResource, FeriadosResource, DiasUteisResource, ISBNResource, IBGEResource, BancosResource, NCMResource, OMSResource, CambioResource, TaxasResource, RegistroBRResource, PIXResource, DNSResource, EmailResource, SSLResource, MapsResource, TrustResource } from "./resources/lookups.js";
+import { KVResource, QueueResource, EdgeDBResource } from "./resources/storage.js";
+import { CronResource, UpTimeResource } from "./resources/jobs.js";
+import { QRCodeResource, ImagemResource, TemplatingResource } from "./resources/media.js";
+import { FunctionsResource } from "./resources/compute.js";
+import { AuthResource, AccountResource } from "./resources/account.js";
 
-export * from "./errors";
-export { BinaryResponse, ClientOptions } from "./client";
-export * from "./resources/lookups";
-export * from "./resources/storage";
-export * from "./resources/jobs";
-export * from "./resources/media";
-export * from "./resources/compute";
-export * from "./resources/account";
+export * from "./errors.js";
+export { BinaryResponse, DEFAULT_API_BASE, DEFAULT_ACCOUNT_BASE } from "./client.js";
+export type { ClientOptions } from "./client.js";
+export { VERSION } from "./version.js";
+export * from "./resources/lookups.js";
+export * from "./resources/storage.js";
+export * from "./resources/jobs.js";
+export * from "./resources/media.js";
+export * from "./resources/compute.js";
+export * from "./resources/account.js";
 
 export class AlicerceLabs {
   /** @internal */
@@ -82,7 +88,8 @@ export class AlicerceLabs {
   readonly auth: AuthResource;
   readonly account: AccountResource;
 
-  constructor(options: ClientOptions = {}) {
+  /** Takes the options object, or just the API key as a string. */
+  constructor(options: ClientOptions | string = {}) {
     this.client = new BaseClient(options);
 
     this.ip = new IPResource(this.client);

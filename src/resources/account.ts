@@ -7,7 +7,8 @@
  * which.
  */
 
-import type { BaseClient } from "../client";
+import type { BaseClient } from "../client.js";
+import { apiPath } from "../client.js";
 
 export interface User {
   id: number;
@@ -94,7 +95,7 @@ export class APIKeysResource {
   }
 
   async revoke(id: number): Promise<void> {
-    await this.client.request("DELETE", `/api/v1/account/apikeys/${id}`, { base: this.client.accountBase });
+    await this.client.request("DELETE", apiPath`/api/v1/account/apikeys/${id}`, { base: this.client.accountBase });
   }
 }
 

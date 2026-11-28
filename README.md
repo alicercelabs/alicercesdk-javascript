@@ -3,12 +3,32 @@
 [![CI](https://github.com/alicercelabs/alicercesdk-javascript/actions/workflows/ci.yml/badge.svg)](https://github.com/alicercelabs/alicercesdk-javascript/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/alicercelabs/alicercesdk-javascript/main/.github/badges/coverage.json)](https://github.com/alicercelabs/alicercesdk-javascript/actions/workflows/ci.yml)
 
-SDK oficial em TypeScript para a [AlicerceLabs](https://alicercelabs.com.br): IP, CEP, DNS, email, filas, banco de dados edge, execução de WASM e o resto das 16 APIs, todas atrás do mesmo formato de resposta. As de consulta pura (IP, CEP, DNS, email, SSL, confiabilidade, mapas, QR code, imagem, fatura) respondem sem nenhuma credencial: `new AlicerceLabs()` sem `apiKey` já funciona, numa cota menor. Pra cota maior nessas, ou pra usar as que guardam dado seu (chave-valor, fila, banco edge, funções, cron, uptime, que sempre exigem um token), é só registrar, ver "Sem chave ainda?" abaixo.
+SDK oficial em TypeScript para a [AlicerceLabs](https://alicercelabs.com.br): IP, CEP, DNS, email, filas, banco de dados edge, execução de WASM e o resto das 29 APIs, todas atrás do mesmo formato de resposta. As de consulta pura (IP, CEP, DNS, email, SSL, confiabilidade, mapas, QR code, imagem, fatura) respondem sem nenhuma credencial: `new AlicerceLabs()` sem `apiKey` já funciona, numa cota menor. Pra cota maior nessas, ou pra usar as que guardam dado seu (chave-valor, fila, banco edge, funções, cron, uptime, que sempre exigem credencial), crie uma API key no [painel](https://app.alicercelabs.com.br).
 
-Zero dependências de runtime. Usa o `fetch` nativo do Node 18+ (ou do navegador).
+Zero dependências de runtime. Usa o `fetch` nativo do Node 18+ (ou do navegador). O pacote sai em ESM e CommonJS, com tipos pros dois.
+
+## Instalação
+
+O pacote ainda não está no registry do npm. Instala direto do GitHub, o `prepare` compila o `dist/` na hora:
 
 ```bash
 npm install github:alicercelabs/alicercesdk-javascript
+```
+
+O npm 12 vem com dependência git desligada por padrão. Nele o comando precisa liberar o git só pra essa instalação:
+
+```bash
+npm install --allow-git=root github:alicercelabs/alicercesdk-javascript
+```
+
+O npm 12 também avisa que bloqueou o `prepare` do `alicercelabs` dentro do `node_modules`. Pode ignorar: o `dist/` já vem compilado, e se você aprovar o script ele não faz nada.
+
+Também dá pra gerar o tarball localmente e instalar a partir dele:
+
+```bash
+git clone https://github.com/alicercelabs/alicercesdk-javascript
+cd alicercesdk-javascript && npm install && npm pack
+cd ../seu-projeto && npm install ../alicercesdk-javascript/alicercelabs-0.1.0.tgz
 ```
 
 ## Início rápido
@@ -16,13 +36,21 @@ npm install github:alicercelabs/alicercesdk-javascript
 ```ts
 import { AlicerceLabs } from "alicercelabs";
 
-const client = new AlicerceLabs({ apiKey: "alk_..." }); // ou um token JWT de login/register
+const client = new AlicerceLabs({ apiKey: "alk_..." }); // ou só new AlicerceLabs("alk_...")
 
 const endereco = await client.cep.get("01310100");
 console.log(endereco.logradouro); // "Avenida Paulista"
 ```
 
-Sem chave ainda? Nas APIs de consulta pura, `new AlicerceLabs()` sem `apiKey` já funciona sem mais nada, numa cota menor por IP (100/dia em vez de 1.000/dia). Se quiser a cota maior, ou uma das APIs que guardam dado seu (KV, Queue, EdgeDB, Functions, Cron, UpTime, essas sempre exigem token), `register`/`login` guardam o token no client sozinhos:
+Em CommonJS é a mesma coisa com `require`:
+
+```js
+const { AlicerceLabs } = require("alicercelabs");
+```
+
+Sem chave ainda? Nas APIs de consulta pura, `new AlicerceLabs()` sem `apiKey` já funciona, numa cota menor por IP (100/dia em vez de 1.000/dia). Pro resto, o caminho recomendado é criar uma API key no [painel](https://app.alicercelabs.com.br): ela não expira.
+
+`auth.register`/`auth.login` continuam aí como alternativa. Eles guardam no client um token JWT, que funciona igual mas expira:
 
 ```ts
 const client = new AlicerceLabs();
@@ -36,7 +64,7 @@ Uma propriedade por API, todas no mesmo client:
 
 | Propriedade | API |
 |---|---|
-| `client.ip` | IP Intelligence — geo, ASN, cloud, VPN/Tor (`lookup`/`self`/`batch`) |
+| `client.ip` | IP Intelligence: geo, ASN, cloud, VPN/Tor (`lookup`/`self`/`selfIP`/`batch`) |
 | `client.cep` | Endereço a partir do CEP |
 | `client.cnpj` | Consulta de CNPJ (fonte local + fallback BrasilAPI) |
 | `client.cpf` | Validação de CPF e região fiscal |
@@ -45,8 +73,8 @@ Uma propriedade por API, todas no mesmo client:
 | `client.isbn` | Metadados de livro por ISBN |
 | `client.ibge` | Regiões, estados, municípios e classes CNAE |
 | `client.bancos` | Lista de bancos (participantes do STR) |
-| `client.ncm` | Nomenclatura Comum do Mercosul |
-| `client.oms` | CID-10 |
+| `client.ncm` | Nomenclatura Comum do Mercosul (`get`/`list`) |
+| `client.oms` | CID-10 (`cid10`/`list`) |
 | `client.cambio` | Cotação de câmbio (PTAX) |
 | `client.taxas` | Taxas e índices oficiais (Selic, CDI, IPCA, IGP-M) |
 | `client.registroBR` | Disponibilidade de domínio .br |
@@ -59,7 +87,7 @@ Uma propriedade por API, todas no mesmo client:
 | `client.kv` | Armazenamento chave-valor |
 | `client.queue` | Filas FIFO |
 | `client.edgedb` | Banco de dados edge (SQLite por cliente) |
-| `client.cron` | Jobs agendados |
+| `client.cron` | Jobs agendados que rodam uma função WASM sua |
 | `client.uptime` | Monitoramento de uptime |
 | `client.qrcode` | Gerador de QR Code |
 | `client.imagem` | Transformação de imagem |
@@ -107,7 +135,14 @@ await client.edgedb.query("meubanco", "CREATE TABLE t (id INTEGER PRIMARY KEY, n
 await client.edgedb.query("meubanco", "INSERT INTO t (nome) VALUES (?)", ["Fulano"]);
 const resultado = await client.edgedb.query("meubanco", "SELECT * FROM t");
 console.log(resultado.rows);
+if (resultado.truncated) {
+  // passou de 1000 linhas ou 4 MB: rows tem só o que coube, pagina com LIMIT/OFFSET
+}
 ```
+
+O KV tem cota de 32 MB por conta (chave + valor somados) e a Queue de 64 MB somando todas as filas, com no máximo 100 filas. Estourou, a chamada lança `StorageQuotaError` (413). A chave `__keys__` é reservada no KV e dá `ValidationError`.
+
+No EdgeDB o sandbox recusa com `ValidationError`: `ATTACH`, `VACUUM`, qualquer coisa no schema `temp` e a maioria dos `PRAGMA` (passam só `table_info`, `table_xinfo`, `table_list`, `index_list`, `index_info`, `index_xinfo` e `foreign_key_list`).
 
 **Endpoints que devolvem arquivo** (QRCode, Imagem, Templating, Functions `invoke`) devolvem um `BinaryResponse`, não o envelope JSON de sempre:
 
@@ -136,37 +171,76 @@ const wasm = await readFile("minha_funcao.wasm");
 await client.functions.deploy("minha", wasm);
 
 const resposta = await client.functions.invoke("minha", "algum corpo");
-console.log(Buffer.from(resposta.content).toString());
+console.log(resposta.text());
 ```
+
+Função que escreve mais de 1 MB no stdout é abortada e o `invoke` lança `ServerError` (500). No Imagem, imagem acima de 40 megapixels dá `ValidationError` antes de ser decodificada.
+
+**Cron**: o job não roda mais contêiner Docker. Ele roda uma função que você já publicou com `functions.deploy`, então publica primeiro e agenda depois:
+
+```ts
+await client.functions.deploy("relatorio-diario", await readFile("relatorio.wasm"));
+
+const job = await client.cron.create({
+  name: "relatório diário",
+  schedule: "0 9 * * 1-5",
+  image_source: "relatorio-diario", // nome da função
+  command: "--formato csv",         // vira os argumentos da função
+  env_vars: { TOKEN: "..." },
+  memory_limit: "64m",              // teto 256m
+  timeout_sec: 120,                 // teto 900
+});
+
+for await (const j of client.cron.iterate()) {
+  console.log(j.name, j.next_run_at);
+}
+```
+
+`image_type` só aceita `"function"`, e o SDK já manda esse valor quando você não passa. `"image"` e `"git"` voltam 400. `cpu_limit` é aceito e ignorado, e cada conta tem no máximo 20 jobs ativos. Dentro do job a função lê `{"job_id","job_name","scheduled_at"}` no stdin e pode fazer HTTP(S) pela função de host `alicerce.http_request`; a ABI está na [documentação do Cron](https://alicercelabs.com.br/apis/cron).
+
+`cron.list()` e `uptime.list()` devolvem uma página (50 por padrão, até 200 com `{ limit, offset }`). `iterate()` percorre todas.
 
 ## Erros
 
-Toda chamada com falha lança uma exceção tipada por status HTTP. Todas herdam de `AlicerceLabsError`:
+Toda chamada com falha lança uma exceção tipada. Todas herdam de `AlicerceLabsError`, inclusive falha de rede e timeout:
 
 ```ts
-import { AlicerceLabsError, NotFoundError, RateLimitError } from "alicercelabs";
+import { AlicerceLabsError, RateLimitError, StorageQuotaError } from "alicercelabs";
 
 try {
-  await client.kv.get("chave-que-nao-existe");
+  await client.kv.put("tema", "escuro");
 } catch (err) {
-  if (err instanceof NotFoundError) {
-    console.log("não achou");
+  if (err instanceof StorageQuotaError) {
+    console.log("cota do KV cheia, apaga alguma chave");
   } else if (err instanceof RateLimitError) {
     console.log(`espera ${err.retryAfter}s`);
   } else if (err instanceof AlicerceLabsError) {
-    console.log(`erro ${err.statusCode}: ${err.message}`);
+    console.log(`erro ${err.statusCode}: ${err.message} (request ${err.requestId})`);
   }
 }
 ```
 
-| Exceção | Status |
+| Exceção | Quando |
 |---|---|
-| `ValidationError` | 400 |
+| `ValidationError` | 400. Também sai sem `statusCode`, antes de mandar a requisição, se um parâmetro de path for vazio, `.`, `..` ou tiver `/` |
 | `AuthenticationError` | 401 |
+| `ForbiddenError` | 403, por exemplo `workerStart`/`workerStop` sem ser admin |
 | `NotFoundError` | 404 |
-| `RateLimitError` | 429 (tem `.retryAfter`, em segundos) |
-| `ServiceUnavailableError` | 503 |
+| `StorageQuotaError` | 413, cota de armazenamento do KV ou da Queue, ou limite de filas |
+| `RateLimitError` | 429, com `.retryAfter` em segundos |
+| `ServiceUnavailableError` | 503. Nas rotas caras (Imagem, Functions, EdgeDB query, Cron create/update/trigger e mais algumas) sai com `.retryAfter` quando o Redis do rate limit está fora |
 | `ServerError` | qualquer outro 5xx |
+| `ConnectionError` | não houve resposta HTTP: DNS, conexão recusada, TLS. O erro original fica em `.cause` |
+| `TimeoutError` | passou de `timeoutMs`, contando o corpo da resposta e não só os headers |
+
+## Retry
+
+O SDK repete sozinho o que é seguro repetir, até `maxRetries` vezes (padrão 2):
+
+- erro de conexão e 502/503/504 em GET, HEAD, PUT e DELETE, com backoff exponencial e jitter;
+- 429 em qualquer método, porque o servidor recusou antes de fazer qualquer coisa.
+
+Quando a resposta traz `Retry-After`, o SDK espera esse tempo. Se ele passar de `maxRetryDelayMs` (padrão 5 s), não espera: lança o erro na hora com `retryAfter` preenchido e a decisão fica com você. Isso pega o 429 da cota horária e o 503 com `Retry-After: 30` das rotas caras. POST nunca é repetido em 5xx, nem timeout em método nenhum. `maxRetries: 0` desliga.
 
 ## Configuração avançada
 
@@ -175,30 +249,43 @@ const client = new AlicerceLabs({
   apiKey: "alk_...",
   apiBase: "https://api.alicercelabs.com.br",      // padrão
   accountBase: "https://app.alicercelabs.com.br",  // padrão, usado só por client.account.*
-  timeoutMs: 30000,
+  timeoutMs: 30000,       // por tentativa, incluindo a leitura do corpo
+  maxRetries: 2,
+  maxRetryDelayMs: 5000,
+  appInfo: "minha-app/1.2", // vai no fim do User-Agent (só no Node)
 });
 ```
 
 `accountBase` existe separado de `apiBase` porque API keys e analytics de uso vivem no backend do painel, não no host das APIs de produto. Você não precisa pensar nisso no dia a dia, o SDK já manda cada chamada pro host certo.
 
+No Node, o SDK manda `User-Agent: alicercelabs-js/<versão> (node <versão>; <plataforma>)`. A API key fica num campo privado, então `console.log(client)` não mostra a chave.
+
+## No navegador
+
+Funciona, mas qualquer chave que vai pro bundle do frontend fica visível pra quem abrir o DevTools. No navegador, use o SDK sem `apiKey`, só nas APIs de consulta pura. KV, Queue, EdgeDB, Functions, Cron e UpTime ficam no backend.
+
 ## Desenvolvimento
 
 ```bash
-npm install
-npm run build            # compila src/ -> dist/ (CommonJS + .d.ts)
+npm install              # o prepare já compila o dist/
+npm run build            # compila src/ -> dist/cjs (require) e dist/esm (import), cada um com .d.ts
+npm run typecheck        # tsc strict em src/ e test/
 npm test                 # roda os testes com o test runner nativo do Node
-npm run test:coverage    # idem, com relatório de cobertura (~99% de linhas)
+npm run test:coverage    # idem, com relatório de cobertura
+npm run test:pack        # npm pack, instala o tarball num projeto vazio e importa via ESM, CJS e TypeScript
 ```
 
 Os testes sobem um servidor HTTP real (`node:http`, não um mock de `fetch`) e batem nele, um teste por método de API. É o mesmo servidor de teste que a suíte usa pra validar autenticação, encoding de query params e mapeamento de erro.
 
 ### Testes de integração
 
-`test/integration/full.test.ts` bate numa instância real da AlicerceLabs (produção por padrão), usando a mesma API pública que qualquer chamador usaria. Ele registra uma conta descartável de verdade, cria e apaga recursos de verdade (chaves KV, uma fila, um Edge DB, um job de cron, um monitor de uptime, uma função, uma API key) e no fim apaga a própria conta. Por isso é opt-in:
+`test/integration/full.test.ts` bate numa instância real da AlicerceLabs (produção por padrão), usando a mesma API pública que qualquer chamador usaria. Ele registra uma conta descartável de verdade, cria e apaga recursos de verdade (chaves KV, uma fila, um Edge DB, um job de cron e a função que ele roda, um monitor de uptime, uma função, uma API key) e no fim apaga a própria conta. Por isso é opt-in:
 
 ```bash
 ALICERCELABS_INTEGRATION=1 npm run test:integration
 ```
+
+A função do teste de cron é `test/fixtures/cron-function/cron-function.wasm`, já compilada e versionada. O fonte está do lado (`main.go`), com o comando pra recompilar. O teste de Functions compila o próprio WASM na hora e precisa de `go` no PATH; sem ele, só esse subteste é pulado.
 
 `ALICERCELABS_API_BASE`/`ALICERCELABS_ACCOUNT_BASE` apontam pra uma instância self-hosted em vez de produção, se for o caso. No CI, esse workflow (`integration.yml`) só roda manualmente (`workflow_dispatch`), nunca em todo push.
 

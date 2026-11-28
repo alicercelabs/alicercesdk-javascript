@@ -5,8 +5,8 @@
  * `.save(path)` on it, or use `.content`/`.contentType` directly.
  */
 
-import type { BaseClient } from "../client";
-import { BinaryResponse } from "../client";
+import type { BaseClient } from "../client.js";
+import { BinaryResponse } from "../client.js";
 
 /** Pix's input for `qrcode.pix()`. `chave`/`nome`/`cidade` are required;
  * the rest are optional. `nome`/`cidade` get uppercased and stripped of
@@ -62,7 +62,9 @@ export class ImagemResource {
   constructor(private client: BaseClient) {}
 
   /** Transforms an image, either uploaded directly (`image`) or fetched
-   * server-side (`url`). Exactly one of the two is required. */
+   * server-side (`url`). Exactly one of the two is required. Images over
+   * 40 megapixels (width x height) are refused with `ValidationError`
+   * before being decoded. */
   transform(
     source: { image: Uint8Array; url?: undefined } | { image?: undefined; url: string },
     params: Record<string, string | number | boolean | undefined> = {}
@@ -73,7 +75,7 @@ export class ImagemResource {
 
   /** Returns metadata about an image (dimensions, dominant color,
    * palette, BlurHash) without transforming it — the normal JSON
-   * envelope, not raw bytes. */
+   * envelope, not raw bytes. Same 40 megapixel cap as `transform()`. */
   analyze(
     source: { image: Uint8Array; url?: undefined } | { image?: undefined; url: string }
   ): Promise<{

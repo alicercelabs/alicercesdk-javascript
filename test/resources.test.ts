@@ -2,7 +2,7 @@
  * One test per API method — every endpoint the SDK exposes gets a route
  * and a real request through a real HTTP server. client.test.ts covers the
  * request/error machinery itself (auth header, query encoding, error
- * mapping) — this file is just breadth: 62 methods, 62 checks that the
+ * mapping) — this file is just breadth: one check per method that the
  * right verb hits the right path and unwraps the right field.
  */
 
@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { AlicerceLabs } from "../src/index";
+import { ValidationError, StorageQuotaError } from "../src/errors";
 import { TestServer, envelope, errorEnvelope } from "./helpers";
 
 function clientFor(srv: TestServer): AlicerceLabs {
@@ -33,6 +34,14 @@ test("ip.lookup", async () => {
 
   const result = await clientFor(srv).ip.lookup("8.8.8.8");
   assert.equal(result.location?.country?.code, "US");
+  await srv.close();
+});
+
+test("ip.selfIP returns the bare address", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/ip/self/ip", { status: 200, body: "203.0.113.9\n", contentType: "text/plain; charset=utf-8" });
+
+  assert.equal(await clientFor(srv).ip.selfIP(), "203.0.113.9");
   await srv.close();
 });
 
@@ -177,6 +186,15 @@ test("ncm.get", async () => {
   await srv.close();
 });
 
+test("ncm.list", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/ncm", envelope([{ codigo: "3305.10.00", descricao: "- Xampus" }]));
+
+  const result = await clientFor(srv).ncm.list();
+  assert.equal(result[0]?.codigo, "3305.10.00");
+  await srv.close();
+});
+
 // ---- oms ----
 
 test("oms.cid10", async () => {
@@ -185,6 +203,15 @@ test("oms.cid10", async () => {
 
   const result = await clientFor(srv).oms.cid10("A00.0");
   assert.equal(result.codigo, "A00.0");
+  await srv.close();
+});
+
+test("oms.list", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/oms/cid10", envelope([{ codigo: "A00", nome: "Cólera" }]));
+
+  const result = await clientFor(srv).oms.list();
+  assert.equal(result[0]?.nome, "Cólera");
   await srv.close();
 });
 
@@ -421,6 +448,51 @@ test("kv.delete", async () => {
   await srv.close();
 });
 
+test("kv keys are encoded as one path segment", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/kv/a%3Fb%23c%25%20%C3%A9", envelope({ key: "a?b#c% é", value: "ok" }));
+
+  assert.equal(await clientFor(srv).kv.get("a?b#c% é"), "ok");
+  assert.equal(srv.lastRequest?.path, "/api/v1/kv/a%3Fb%23c%25%20%C3%A9");
+  await srv.close();
+});
+
+test("path parameters that would change the route are refused before sending", async () => {
+  const srv = await TestServer.start();
+  const client = clientFor(srv);
+  for (const key of ["", ".", "..", "../edgedb/x", "a/b"]) {
+    await assert.rejects(() => client.kv.delete(key), (err: unknown) => {
+      assert.ok(err instanceof ValidationError);
+      assert.equal(err.statusCode, undefined);
+      return true;
+    });
+  }
+  assert.equal(srv.lastRequest, null);
+  await srv.close();
+});
+
+test("kv.put over the storage quota throws StorageQuotaError", async () => {
+  const srv = await TestServer.start();
+  srv.route("PUT /api/v1/kv/tema", errorEnvelope(413, "cota de armazenamento esgotada"));
+
+  await assert.rejects(() => clientFor(srv).kv.put("tema", "x"), (err: unknown) => {
+    assert.ok(err instanceof StorageQuotaError);
+    assert.equal(err.statusCode, 413);
+    return true;
+  });
+  // A 413 is not retried: it won't pass until the account frees space.
+  assert.equal(srv.hits.get("PUT /api/v1/kv/tema"), 1);
+  await srv.close();
+});
+
+test("queue.push over the queue limit throws StorageQuotaError", async () => {
+  const srv = await TestServer.start();
+  srv.route("POST /api/v1/queue/nova/push", errorEnvelope(413, "limite de 100 filas atingido"));
+
+  await assert.rejects(() => clientFor(srv).queue.push("nova", "m"), StorageQuotaError);
+  await srv.close();
+});
+
 // ---- queue ----
 
 test("queue.push", async () => {
@@ -477,6 +549,24 @@ test("edgedb.query", async () => {
   const result = await clientFor(srv).edgedb.query("meubanco", "SELECT * FROM t");
   assert.equal(result.columns?.length, 2);
   assert.equal(result.rows?.length, 1);
+  assert.equal(result.truncated, undefined);
+  await srv.close();
+});
+
+test("edgedb.query exposes truncated", async () => {
+  const srv = await TestServer.start();
+  srv.route("POST /api/v1/edgedb/meubanco/query", envelope({ columns: ["id"], rows: [[1]], truncated: true }));
+
+  const result = await clientFor(srv).edgedb.query("meubanco", "SELECT id FROM big");
+  assert.equal(result.truncated, true);
+  await srv.close();
+});
+
+test("edgedb.query surfaces a blocked PRAGMA as ValidationError", async () => {
+  const srv = await TestServer.start();
+  srv.route("POST /api/v1/edgedb/meubanco/query", errorEnvelope(400, "operação não permitida"));
+
+  await assert.rejects(() => clientFor(srv).edgedb.query("meubanco", "PRAGMA journal_mode"), ValidationError);
   await srv.close();
 });
 
@@ -491,12 +581,15 @@ test("edgedb.delete", async () => {
 
 // ---- cron ----
 
-test("cron.create", async () => {
+test("cron.create defaults image_type to function", async () => {
   const srv = await TestServer.start();
-  srv.route("POST /api/v1/cron/jobs", envelope({ id: "1", name: "job" }));
+  srv.route("POST /api/v1/cron/jobs", envelope({ id: "1", name: "job", image_type: "function" }));
 
-  const result = await clientFor(srv).cron.create({ name: "job", schedule: "@daily" });
+  const result = await clientFor(srv).cron.create({ name: "job", schedule: "@daily", image_source: "relatorio" });
   assert.equal(result.id, "1");
+  const sent = JSON.parse(srv.lastRequest?.body ?? "{}");
+  assert.equal(sent.image_type, "function");
+  assert.equal(sent.image_source, "relatorio");
   await srv.close();
 });
 
@@ -506,6 +599,32 @@ test("cron.list", async () => {
 
   const jobs = await clientFor(srv).cron.list();
   assert.equal(jobs[0]?.name, "job");
+  assert.equal(srv.lastRequest?.path, "/api/v1/cron/jobs");
+  await srv.close();
+});
+
+test("cron.list passes limit and offset", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/cron/jobs", envelope([]));
+
+  await clientFor(srv).cron.list({ limit: 10, offset: 20 });
+  assert.equal(srv.lastRequest?.path, "/api/v1/cron/jobs?limit=10&offset=20");
+  await srv.close();
+});
+
+test("cron.iterate walks every page until a short one", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/cron/jobs", [
+    envelope([{ id: "1" }, { id: "2" }]),
+    envelope([{ id: "3" }, { id: "4" }]),
+    envelope([{ id: "5" }]),
+  ]);
+
+  const ids: string[] = [];
+  for await (const job of clientFor(srv).cron.iterate(2)) ids.push(job.id);
+  assert.deepEqual(ids, ["1", "2", "3", "4", "5"]);
+  assert.equal(srv.hits.get("GET /api/v1/cron/jobs"), 3);
+  assert.equal(srv.lastRequest?.path, "/api/v1/cron/jobs?limit=2&offset=4");
   await srv.close();
 });
 
@@ -522,8 +641,9 @@ test("cron.update", async () => {
   const srv = await TestServer.start();
   srv.route("PUT /api/v1/cron/jobs/1", envelope({ id: "1", name: "job-renomeado" }));
 
-  const result = await clientFor(srv).cron.update("1", { name: "job-renomeado" });
+  const result = await clientFor(srv).cron.update("1", { name: "job-renomeado", schedule: "@daily", image_source: "relatorio" });
   assert.equal(result.name, "job-renomeado");
+  assert.equal(JSON.parse(srv.lastRequest?.body ?? "{}").image_type, "function");
   await srv.close();
 });
 
@@ -625,6 +745,26 @@ test("uptime.checks", async () => {
 
   const result = await clientFor(srv).uptime.checks("1");
   assert.equal(result[0]?.status, 200);
+  await srv.close();
+});
+
+test("uptime.checks passes limit", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/uptime/monitors/1/checks", envelope([]));
+
+  await clientFor(srv).uptime.checks("1", { limit: 200 });
+  assert.equal(srv.lastRequest?.path, "/api/v1/uptime/monitors/1/checks?limit=200");
+  await srv.close();
+});
+
+test("uptime.iterate walks every page", async () => {
+  const srv = await TestServer.start();
+  srv.route("GET /api/v1/uptime/monitors", [envelope([{ id: "a" }]), envelope([])]);
+
+  const ids: unknown[] = [];
+  for await (const m of clientFor(srv).uptime.iterate(1)) ids.push(m.id);
+  assert.deepEqual(ids, ["a"]);
+  assert.equal(srv.hits.get("GET /api/v1/uptime/monitors"), 2);
   await srv.close();
 });
 
@@ -785,9 +925,11 @@ test("auth.login stores token on client", async () => {
   srv.route("POST /api/v1/user/login", envelope({ token: "login-token" }));
 
   const client = clientFor(srv);
-  const token = await client.auth.login("voce", "senha1234");
+  const token = await client.auth.login("você", "senha1234");
   assert.equal(token, "login-token");
   assert.equal(client.apiKey, "login-token");
+  const expected = "Basic " + Buffer.from("você:senha1234", "utf8").toString("base64");
+  assert.equal(srv.lastRequest?.headers["authorization"], expected);
   await srv.close();
 });
 

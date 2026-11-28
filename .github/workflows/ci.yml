@@ -11,22 +11,31 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["18", "20", "22", "24"]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: ${{ matrix.node-version }}
 
       - run: npm install
 
       - run: npm run build
 
+      - run: npm run typecheck
+
       - name: Test with coverage
         run: npx c8 --reporter=json-summary --reporter=text node --import tsx --test test/*.test.ts
 
+      - name: Pack, install the tarball in an empty project, import via ESM, CJS and TypeScript
+        run: npm run test:pack
+
       - name: Update coverage badge
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: matrix.node-version == '20' && github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: |
           PCT=$(node -e "console.log(Math.round(require('./coverage/coverage-summary.json').total.lines.pct))")
           COLOR=$(node -e "const p=$PCT; console.log(p>=90?'brightgreen':p>=75?'yellow':'red')")

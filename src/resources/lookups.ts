@@ -4,7 +4,8 @@
  * the exact field names each one returns.
  */
 
-import type { BaseClient } from "../client";
+import type { BaseClient } from "../client.js";
+import { apiPath } from "../client.js";
 
 export interface IPContinent {
   code: string;
@@ -186,12 +187,19 @@ export class IPResource {
    * address isn't an error — it comes back as a partial profile
    * (`scope`/`routable` set, the rest null). */
   lookup(ip: string, options: IPLookupOptions = {}): Promise<IPResult> {
-    return this.client.request("GET", `/api/v1/ip/${ip}`, { query: ipQuery(options) });
+    return this.client.request("GET", apiPath`/api/v1/ip/${ip}`, { query: ipQuery(options) });
   }
 
   /** Resolves the caller — the IP the request itself came from. */
   self(options: IPLookupOptions = {}): Promise<IPResult> {
     return this.client.request("GET", "/api/v1/ip/self", { query: ipQuery(options) });
+  }
+
+  /** Just the caller's address as a string ("203.0.113.9"), no profile.
+   * Same quota as `self()`. */
+  async selfIP(): Promise<string> {
+    const resp = await this.client.requestRaw("GET", "/api/v1/ip/self/ip");
+    return resp.text().trim();
   }
 
   /** Resolves up to 100 IPs in one call. Each address is resolved
@@ -269,7 +277,7 @@ export class CNPJResource {
   /** Looks up a company by CNPJ, with or without punctuation
    * ("33683111000280" or "33.683.111/0002-80"). */
   get(cnpj: string): Promise<CNPJResult> {
-    return this.client.request("GET", `/api/v1/cnpj/${cnpj}`);
+    return this.client.request("GET", apiPath`/api/v1/cnpj/${cnpj}`);
   }
 }
 
@@ -286,7 +294,7 @@ export class CPFResource {
   /** Validates a CPF (with or without punctuation) and resolves its
    * issuing fiscal region. Pure calculation, no external source. */
   get(cpf: string): Promise<CPFResult> {
-    return this.client.request("GET", `/api/v1/cpf/${cpf}`);
+    return this.client.request("GET", apiPath`/api/v1/cpf/${cpf}`);
   }
 }
 
@@ -302,7 +310,7 @@ export class FeriadosResource {
   /** Brazil's national holidays (fixed and moveable) for a given year,
    * 1900 through 2199. */
   list(ano: number): Promise<Holiday[]> {
-    return this.client.request("GET", `/api/v1/feriados/${ano}`);
+    return this.client.request("GET", apiPath`/api/v1/feriados/${ano}`);
   }
 }
 
@@ -351,7 +359,7 @@ export class ISBNResource {
   /** Looks up a book's metadata by ISBN-10 or ISBN-13, with or without
    * hyphens. */
   get(isbn: string): Promise<ISBNResult> {
-    return this.client.request("GET", `/api/v1/isbn/${isbn}`);
+    return this.client.request("GET", apiPath`/api/v1/isbn/${isbn}`);
   }
 }
 
@@ -403,12 +411,12 @@ export class IBGEResource {
 
   /** One state by sigla ("SP") or IBGE code ("35"). */
   estado(codigo: string): Promise<IBGEEstado> {
-    return this.client.request("GET", `/api/v1/ibge/uf/${codigo}`);
+    return this.client.request("GET", apiPath`/api/v1/ibge/uf/${codigo}`);
   }
 
   /** Every municipality of a state (sigla, e.g. "SP"). */
   municipios(uf: string): Promise<IBGEMunicipio[]> {
-    return this.client.request("GET", `/api/v1/ibge/municipios/${uf}`);
+    return this.client.request("GET", apiPath`/api/v1/ibge/municipios/${uf}`);
   }
 
   /** Every CNAE (business activity) class. */
@@ -418,7 +426,7 @@ export class IBGEResource {
 
   /** One CNAE class by code (e.g. "01113"). */
   cnae(codigo: string): Promise<IBGECNAEClasse> {
-    return this.client.request("GET", `/api/v1/ibge/cnae/${codigo}`);
+    return this.client.request("GET", apiPath`/api/v1/ibge/cnae/${codigo}`);
   }
 }
 
@@ -438,7 +446,7 @@ export class BancosResource {
   /** Looks up a bank by its numeric code (no leading zeros, e.g. "1"
    * for Banco do Brasil). */
   get(codigo: string): Promise<BancoResult> {
-    return this.client.request("GET", `/api/v1/bancos/${codigo}`);
+    return this.client.request("GET", apiPath`/api/v1/bancos/${codigo}`);
   }
 
   /** Every STR participant. */
@@ -463,7 +471,13 @@ export class NCMResource {
 
   /** Looks up an NCM code, with or without punctuation. */
   get(codigo: string): Promise<NCMResult> {
-    return this.client.request("GET", `/api/v1/ncm/${codigo}`);
+    return this.client.request("GET", apiPath`/api/v1/ncm/${codigo}`);
+  }
+
+  /** Every NCM code (about 10 thousand rows, one call). Filter on your
+   * side; the server has no prefix search or paging here. */
+  list(): Promise<NCMResult[]> {
+    return this.client.request("GET", "/api/v1/ncm");
   }
 }
 
@@ -479,7 +493,13 @@ export class OMSResource {
   /** Looks up an ICD-10 code — a 3-character category ("A00") or a
    * subcategory with or without a dot ("A000" or "A00.0"). */
   cid10(codigo: string): Promise<CID10Result> {
-    return this.client.request("GET", `/api/v1/oms/cid10/${codigo}`);
+    return this.client.request("GET", apiPath`/api/v1/oms/cid10/${codigo}`);
+  }
+
+  /** Every ICD-10 code, categories and subcategories (about 11,500 rows,
+   * one call). */
+  list(): Promise<CID10Result[]> {
+    return this.client.request("GET", "/api/v1/oms/cid10");
   }
 }
 
@@ -513,7 +533,7 @@ export class CambioResource {
 
   /** Looks up a currency's PTAX rate on a date (YYYY-MM-DD). */
   get(moeda: string, data: string): Promise<CambioResult> {
-    return this.client.request("GET", `/api/v1/cambio/${moeda}/${data}`);
+    return this.client.request("GET", apiPath`/api/v1/cambio/${moeda}/${data}`);
   }
 
   /** Every currency available for get(). */
@@ -540,7 +560,7 @@ export class TaxasResource {
 
   /** An indicator's latest value ("selic", "cdi", "ipca" or "igpm"). */
   get(nome: string): Promise<TaxaResult> {
-    return this.client.request("GET", `/api/v1/taxas/${nome}`);
+    return this.client.request("GET", apiPath`/api/v1/taxas/${nome}`);
   }
 
   /** The latest value of every known indicator. */
@@ -551,7 +571,7 @@ export class TaxasResource {
   /** An indicator's historical series between dataInicial and dataFinal
    * (both YYYY-MM-DD, inclusive). */
   serie(nome: string, dataInicial: string, dataFinal: string): Promise<SerieItem[]> {
-    return this.client.request("GET", `/api/v1/taxas/${nome}/serie`, {
+    return this.client.request("GET", apiPath`/api/v1/taxas/${nome}/serie`, {
       query: { inicio: dataInicial, fim: dataFinal },
     });
   }
@@ -573,7 +593,7 @@ export class RegistroBRResource {
 
   /** Evaluates whether a .br domain is available or already registered. */
   get(dominio: string): Promise<RegistroBRResult> {
-    return this.client.request("GET", `/api/v1/registrobr/${dominio}`);
+    return this.client.request("GET", apiPath`/api/v1/registrobr/${dominio}`);
   }
 }
 
@@ -631,7 +651,7 @@ export class CEPResource {
    * valid option here — that query param only does anything on
    * distance(); GET /cep/{cep} ignores it. */
   get(cep: string, options: { ddd?: boolean } = {}): Promise<CEPResult> {
-    return this.client.request("GET", `/api/v1/cep/${cep}`, { query: options });
+    return this.client.request("GET", apiPath`/api/v1/cep/${cep}`, { query: options });
   }
 
   /** Reverse lookup: street name -> CEPs, when you don't have the code
@@ -653,7 +673,7 @@ export class CEPResource {
   /** Straight-line distance between two CEPs — or, with `rota: true`,
    * driving distance/duration too. */
   distance(origem: string, destino: string, rota = false): Promise<CEPDistance> {
-    return this.client.request("GET", `/api/v1/cep/distance/${origem}/${destino}`, { query: { rota } });
+    return this.client.request("GET", apiPath`/api/v1/cep/distance/${origem}/${destino}`, { query: { rota } });
   }
 
   /** Looks up several CEPs in one call. Costs one rate-limit unit per CEP
@@ -675,7 +695,7 @@ export class DNSResource {
   /** A, AAAA, NS, MX, TXT and CNAME records for a domain, plus an
    * ads/NSFW blocklist check. */
   lookup(domain: string): Promise<DNSResult> {
-    return this.client.request("GET", `/api/v1/dns/${domain}`);
+    return this.client.request("GET", apiPath`/api/v1/dns/${domain}`);
   }
 }
 
@@ -713,7 +733,7 @@ export class SSLResource {
 
   /** Validity, issuer and SANs for a domain's TLS certificate. */
   check(domain: string): Promise<SSLResult> {
-    return this.client.request("GET", `/api/v1/ssl/${domain}`);
+    return this.client.request("GET", apiPath`/api/v1/ssl/${domain}`);
   }
 }
 
@@ -763,6 +783,6 @@ export class TrustResource {
    * malware history, domain age, and (for .br domains, or when you pass
    * cnpj) business registration status. */
   check(domain: string, options: { cnpj?: string } = {}): Promise<TrustResult> {
-    return this.client.request("GET", `/api/v1/trust/${domain}`, { query: options });
+    return this.client.request("GET", apiPath`/api/v1/trust/${domain}`, { query: options });
   }
 }

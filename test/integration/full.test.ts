@@ -4,9 +4,9 @@
  * SDK exactly as a real caller would. Opt-in — set
  * ALICERCELABS_INTEGRATION=1 — because it registers and deletes a real
  * throwaway account, creates and deletes real resources (KV keys, a
- * queue, an Edge DB, a cron job, an uptime monitor, a deployed function,
- * an API key), and makes real outbound calls the unit suite has no
- * business making.
+ * queue, an Edge DB, a cron job and the function it runs, an uptime
+ * monitor, a deployed function, an API key), and makes real outbound
+ * calls the unit suite has no business making.
  *
  *   ALICERCELABS_INTEGRATION=1 npm run test:integration
  *
@@ -27,9 +27,10 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AlicerceLabs } from "../../src/index";
+import { AlicerceLabs, ValidationError } from "../../src/index";
 
 const RUN = process.env.ALICERCELABS_INTEGRATION === "1";
+const CRON_FUNCTION_WASM = join(__dirname, "..", "fixtures", "cron-function", "cron-function.wasm");
 
 /** Compiles a tiny WASI guest that echoes the request body back, so
  * functions.invoke has something real to call. Returns null (the caller
@@ -105,6 +106,7 @@ test("integration: full API surface against a real instance", { skip: !RUN }, as
   await t.test("ip", async () => {
     await client.ip.lookup("8.8.8.8");
     await client.ip.self();
+    assert.ok((await client.ip.selfIP()).length > 0);
   });
 
   await t.test("cep", async () => {
@@ -177,6 +179,8 @@ test("integration: full API surface against a real instance", { skip: !RUN }, as
       await client.edgedb.query(name, "INSERT INTO t (nome) VALUES (?)", ["Fulano"]);
       const result = await client.edgedb.query(name, "SELECT * FROM t");
       assert.equal(result.rows?.length, 1);
+      assert.equal(result.truncated, undefined);
+      await assert.rejects(() => client.edgedb.query(name, "PRAGMA journal_mode"), ValidationError);
       await client.edgedb.list();
     } finally {
       await client.edgedb.delete(name);
@@ -184,30 +188,50 @@ test("integration: full API surface against a real instance", { skip: !RUN }, as
   });
 
   await t.test("cron", async () => {
-    const job = await client.cron.create({
-      name: `sdk-integration-${suffix}`,
-      schedule: "0 0 1 1 *",
-      image_type: "image",
-      image_source: "alpine:latest",
-      command: "echo oi",
-    });
-    const id = String(job.id);
+    // A cron job runs a function the account already published, so the
+    // fixture goes up first. Built from test/fixtures/cron-function/main.go.
+    const fnName = `sdk-integration-cron-${suffix}`;
+    await client.functions.deploy(fnName, readFileSync(CRON_FUNCTION_WASM));
     try {
-      await client.cron.list();
-      await client.cron.get(id);
-      // Update is PUT semantics (whole-resource replace), not a partial
-      // patch — every required field has to be present.
-      await client.cron.update(id, {
+      await assert.rejects(
+        () =>
+          client.cron.create({
+            name: `sdk-integration-docker-${suffix}`,
+            schedule: "0 0 1 1 *",
+            image_type: "image" as "function",
+            image_source: "alpine:latest",
+          }),
+        ValidationError,
+      );
+
+      const fields = {
         name: `sdk-integration-${suffix}`,
-        schedule: "0 0 2 1 *",
-        image_type: "image",
-        image_source: "alpine:latest",
-        command: "echo oi",
-      });
-      // Not calling trigger(): it would actually run the job's command.
-      await client.cron.workerStatus();
+        schedule: "0 0 1 1 *",
+        image_type: "function" as const,
+        image_source: fnName,
+        command: "--origem sdk-js",
+      };
+      const job = await client.cron.create(fields);
+      const id = String(job.id);
+      try {
+        assert.equal(job.image_type, "function");
+        assert.equal(job.image_source, fnName);
+        const page = await client.cron.list({ limit: 1 });
+        assert.equal(page.length, 1);
+        const all = [];
+        for await (const j of client.cron.iterate()) all.push(j);
+        assert.ok(all.some((j) => j.id === id));
+        await client.cron.get(id);
+        // Update is PUT semantics (whole-resource replace), not a partial
+        // patch — every required field has to be present.
+        await client.cron.update(id, { ...fields, schedule: "0 0 2 1 *" });
+        // Not calling trigger(): it would actually run the job.
+        await client.cron.workerStatus();
+      } finally {
+        await client.cron.delete(id);
+      }
     } finally {
-      await client.cron.delete(id);
+      await client.functions.delete(fnName);
     }
   });
 

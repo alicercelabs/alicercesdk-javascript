@@ -82,7 +82,7 @@ Uma propriedade por API, todas no mesmo client:
 | `client.dns` | Consulta DNS |
 | `client.email` | Verificação de email |
 | `client.ssl` | Checagem de certificado |
-| `client.maps` | Geocodificação e rotas |
+| `client.maps` | Geocodificação e rotas. O `reverse` é o equivalente do Geolocation da BrasilAPI |
 | `client.trust` | Score de confiabilidade |
 | `client.kv` | Armazenamento chave-valor |
 | `client.queue` | Filas FIFO |
@@ -263,6 +263,16 @@ No Node, o SDK manda `User-Agent: alicercelabs-js/<versão> (node <versão>; <pl
 ## No navegador
 
 Funciona, mas qualquer chave que vai pro bundle do frontend fica visível pra quem abrir o DevTools. No navegador, use o SDK sem `apiKey`, só nas APIs de consulta pura. KV, Queue, EdgeDB, Functions, Cron e UpTime ficam no backend.
+
+## Versões e compatibilidade
+
+| | |
+|---|---|
+| SDK | 0.2.0, o que mudou em cada versão está no [CHANGELOG](CHANGELOG.md) |
+| Node | 18 ou mais novo (o CI roda 18, 20, 22 e 24), ESM e CommonJS |
+| API | `/api/v1` |
+
+Enquanto o SDK estiver em 0.x, versão menor pode quebrar compatibilidade, e o que quebra fica escrito no CHANGELOG. Cada versão é uma tag `vX.Y.Z`; pra fixar uma, `npm install github:alicercelabs/alicercesdk-javascript#vX.Y.Z`.
 
 ## Desenvolvimento
 
